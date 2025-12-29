@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Sorties d'anime</title>
+<style>
+* { box-sizing: border-box; margin:0; padding:0; }
+body {
+  font-family: 'Segoe UI', sans-serif;
+  background: #121212;
+  color: #eee;
+  line-height: 1.4;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px;
+  background: #1f1f1f;
+  flex-wrap: wrap;
+}
+header h2 { flex:1; min-width:150px; }
+header select, header input, header button {
+  padding:6px 10px;
+  border-radius:6px;
+  border:none;
+  background:#2a2a2a;
+  color:white;
+}
+header button { background:#ff4757; cursor:pointer; }
+.menu-btn { font-size:24px; cursor:pointer; }
+
+/* Menu slide */
+.menu {
+  position: fixed;
+  top:0;
+  left:-320px;
+  width:320px;
+  height:100%;
+  background:#1b1b1b;
+  padding:20px;
+  transition:0.3s;
+  z-index:100;
+  overflow-y:auto;
+}
+.menu.open { left:0; }
+.close-btn { float:right; cursor:pointer; font-size:22px; margin-bottom:15px; }
+.menu h3 { margin-bottom:15px; color:#ff6b81; }
+.menu label { font-size:0.85em; opacity:0.8; display:block; margin-top:10px; }
+.menu select,input, .menu button { width:100%; margin-top:5px; }
+
+/* Content */
+.content { padding:20px; display:grid; grid-template-columns:1fr; gap:15px; }
+
+/* Month card */
+.month {
+  background:#1e1e1e;
+  border-radius:10px;
+  padding:10px 15px;
+}
+.month h3 { margin-bottom:10px; border-bottom:1px solid #333; padding-bottom:5px; }
+
+/* Release card */
+.release {
+  background:#2a2a2a;
+  padding:8px 10px;
+  border-radius:8px;
+  margin-bottom:8px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+}
+.release span.date { color:#ff6b81; font-weight:bold; margin-right:5px; }
+.actions button {
+  background:none;
+  border:none;
+  color:#ff6b81;
+  cursor:pointer;
+  margin-left:5px;
+  font-size:14px;
+}
+.actions button:hover { text-decoration:underline; }
+
+/* Responsive */
+@media (max-width:800px){
+  header { flex-direction:column; align-items:flex-start; }
+  header h2 { margin-bottom:10px; }
+  .release { flex-direction:column; align-items:flex-start; }
+  .actions { margin-top:5px; }
+  .menu { width:80%; left:-80%; }
+  .menu.open { left:0; }
+}
+
+@media (max-width:500px){
+  header select, header input, header button { width:100%; margin-bottom:5px; }
+}
+</style>
+
+</head>
+<body>
+
+<header>
+  <div class="menu-btn" onclick="toggleMenu()">☰</div>
+  <h2>Sorties d'anime</h2>
+  <select id="displayYear"></select>
+  <input type="text" id="searchInput" placeholder="Rechercher...">
+</header>
+
+<div class="menu" id="menu">
+  <div class="close-btn" onclick="toggleMenu()">❌</div>
+  <h3 id="formTitle">Ajouter une sortie</h3>
+
+  <label>Année</label>
+  <select id="formYear"></select>
+
+  <label>Mois</label>
+  <select id="monthInput">
+    <option>Janvier</option><option>Février</option><option>Mars</option>
+    <option>Avril</option><option>Mai</option><option>Juin</option>
+    <option>Juillet</option><option>Août</option><option>Septembre</option>
+    <option>Octobre</option><option>Novembre</option><option>Décembre</option>
+  </select>
+
+  <label>Jour</label>
+  <input type="number" id="dayInput" min="1" max="31">
+
+  <label>Nom de l'anime</label>
+  <input type="text" id="titleInput">
+
+  <button onclick="saveRelease()">Enregistrer</button>
+
+  <hr style="border-color:#333; margin:15px 0;">
+
+  <h3>Import / Export</h3>
+  <button onclick="exportJSON()">Export JSON</button>
+  <input type="file" id="importFile" hidden onchange="importJSON(event)">
+  <button onclick="document.getElementById('importFile').click()">Import JSON</button>
+</div>
+
+
+<div class="content" id="list"></div>
+
+<script>
+const MONTH_ORDER = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+let data = JSON.parse(localStorage.getItem("animeData")) || {};
+
+const menu = document.getElementById("menu");
+const list = document.getElementById("list");
+const displayYear = document.getElementById("displayYear");
+const formYear = document.getElementById("formYear");
+const searchInput = document.getElementById("searchInput");
+
+let editIndex=null, editMonth=null, editYear=null;
+
+const toggleMenu = ()=>menu.classList.toggle("open");
+
+for(let y=2024;y<=2030;y++){
+  displayYear.innerHTML += `<option>${y}</option>`;
+  formYear.innerHTML += `<option>${y}</option>`;
+}
+displayYear.value=new Date().getFullYear();
+formYear.value=displayYear.value;
+displayYear.onchange = render;
+searchInput.oninput = render;
+
+const saveLocal = ()=>localStorage.setItem("animeData",JSON.stringify(data));
+
+function saveRelease(){
+  const year = formYear.value;
+  const month = monthInput.value;
+  const dayRaw = dayInput.value.trim();
+  const day = dayRaw ? Number(dayRaw) : null; // jour facultatif
+  const title = titleInput.value.trim();
+  if(!title) return alert("Nom de l'anime obligatoire");
+
+  data[year] ??= {};
+  data[year][month] ??= [];
+
+  if(editIndex!==null){
+    data[editYear][editMonth][editIndex] = { day, title };
+    editIndex=editMonth=editYear=null;
+    formTitle.textContent="Ajouter une sortie";
+  } else {
+    data[year][month].push({ day, title });
+  }
+
+  // TRI : les entrées sans jour (day=null) viennent en premier
+  data[year][month].sort((a,b)=>{
+    if(a.day===null && b.day===null) return 0;
+    if(a.day===null) return -1;
+    if(b.day===null) return 1;
+    return a.day - b.day;
+  });
+
+  saveLocal();
+  render();
+  toggleMenu();
+
+  dayInput.value="";
+  titleInput.value="";
+}
+
+
+function editRelease(y,m,i){
+  const r=data[y][m][i];
+  formYear.value=y; monthInput.value=m; dayInput.value=r.day; titleInput.value=r.title;
+  editIndex=i; editMonth=m; editYear=y;
+  formTitle.textContent="Modifier la sortie";
+  toggleMenu();
+}
+
+function deleteRelease(y,m,i){
+  data[y][m].splice(i,1); saveLocal(); render();
+}
+
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
+  a.download="sorties_anime.json"; a.click();
+}
+
+function importJSON(e){
+  const reader=new FileReader();
+  reader.onload=()=>{ data=JSON.parse(reader.result); saveLocal(); render(); }
+  reader.readAsText(e.target.files[0]);
+}
+
+function render(){
+  list.innerHTML="";
+  const year=displayYear.value;
+  const q=searchInput.value.toLowerCase();
+  if(!data[year])return;
+
+  MONTH_ORDER.filter(m=>data[year][m]).forEach(month=>{
+    const monthDiv=document.createElement("div");
+    monthDiv.className="month";
+    monthDiv.innerHTML=`<h3>${month}</h3>`;
+
+    data[year][month]
+      .filter(r=> r.title.toLowerCase().includes(q) || r.day.toString().includes(q) || month.toLowerCase().includes(q))
+      .forEach((r,i)=>{
+        monthDiv.innerHTML+=
+        `<div class="release">
+  <div><span class="date">${r.day!==null?r.day:"—"}</span> – ${r.title}</div>
+  ...
+</div>
+
+          <div class="actions">
+            <button onclick="editRelease('${year}','${month}',${i})">✏️</button>
+            <button onclick="deleteRelease('${year}','${month}',${i})">🗑️</button>
+          </div>
+        </div>`;
+      });
+    list.appendChild(monthDiv);
+  });
+}
+render();
+</script>
+</body>
+</html>
